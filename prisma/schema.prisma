@@ -1,0 +1,233 @@
+// Prisma schema for Twiggy commerce backend
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+model User {
+  id        String   @id @default(uuid())
+  email     String   @unique
+  passwordHash String
+  city      String
+  diet      String?
+  allergens Json?    // string[]
+  defaultBudgetPaise Int?
+  createdAt DateTime @default(now())
+
+  addresses  Address[]
+  carts      Cart[]
+  orders     Order[]
+  confirmations Confirmation[]
+  genieApprovals GenieApproval[]
+  accessTokens AccessToken[]
+}
+
+model Address {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  city        String
+  latitude    Float
+  longitude   Float
+  label       String?  // home, office, etc.
+  isDefault   Boolean  @default(false)
+  createdAt   DateTime @default(now())
+
+  @@index([userId])
+}
+
+model AccessToken {
+  id        String   @id @default(uuid())
+  tokenHash String   @unique
+  userId    String
+  user      User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  expiresAt DateTime
+  createdAt DateTime @default(now())
+
+  @@index([userId])
+  @@index([tokenHash])
+}
+
+model Restaurant {
+  id                String   @id @default(uuid())
+  name              String
+  cuisine           String
+  veg               Boolean  @default(false)
+  jainFriendly      Boolean  @default(false)
+  rating            Float
+  deliveryFeePaise  Int      @default(0)
+  prepTimeMinutes   Int      @default(20)
+  latitude          Float
+  longitude         Float
+  address           String
+  city              String
+  description       String? // stored but NOT returned via MCP (prompt injection protection)
+  isOpen            Boolean  @default(true)
+  imageUrl          String?
+  allergenDataVerified Boolean @default(false)
+  createdAt         DateTime @default(now())
+
+  dishes     Dish[]
+  carts      Cart[]
+  orders     Order[]
+
+  @@index([city])
+  @@index([cuisine])
+  @@index([isOpen])
+}
+
+model Dish {
+  id                String   @id @default(uuid())
+  restaurantId      String
+  restaurant        Restaurant @relation(fields: [restaurantId], references: [id], onDelete: Cascade)
+  name              String
+  cuisine           String
+  veg               Boolean  @default(false)
+  vegType           String   @default("veg") // veg, egg, nonveg
+  jainFriendly      Boolean  @default(false)
+  spiceLevel        Int      @default(2) // 0-5
+  pricePaise        Int
+  allergens         Json?    // string[]
+  rating            Float    @default(0)
+  prepTimeMinutes   Int      @default(15)
+  imageUrl          String?
+  allergenDataVerified Boolean @default(false)
+  createdAt         DateTime @default(now())
+
+  cartItems   CartItem[]
+  orderItems  OrderItem[]
+
+  @@index([restaurantId])
+  @@index([cuisine])
+  @@index([veg])
+  @@index([vegType])
+  @@index([pricePaise])
+}
+
+model Cart {
+  id          String   @id @default(uuid())
+  userId      String
+  user        User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  restaurantId String?
+  restaurant  Restaurant? @relation(fields: [restaurantId], references: [id])
+  version     Int      @default(1)
+  constraints Json?      // OrderConstraints
+  createdAt   DateTime @default(now())
+  updatedAt   DateTime @updatedAt
+
+  items   CartItem[]
+  orders  Order[]
+  confirmations Confirmation[]
+
+  @@index([userId])
+  @@index([restaurantId])
+}
+
+model CartItem {
+  id            String   @id @default(uuid())
+  cartId        String
+  cart          Cart     @relation(fields: [cartId], references: [id], onDelete: Cascade)
+  dishId        String
+  dish          Dish     @relation(fields: [dishId], references: [id])
+  quantity      Int      @default(1)
+  unitPricePaise Int
+  totalPricePaise Int
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  @@index([cartId])
+  @@index([dishId])
+}
+
+model Confirmation {
+  id             String   @id @default(uuid())
+  hash           String   @unique
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cartId         String
+  cart           Cart     @relation(fields: [cartId], references: [id])
+  totalPaise     Int
+  version        Int
+  expiresAt      DateTime
+  consumedAt     DateTime?
+  consumed       Boolean  @default(false)
+  genieApprovals GenieApproval[]
+  order          Order?   @relation("OrderConfirmation")
+
+  @@index([userId])
+  @@index([hash])
+  @@index([expiresAt])
+}
+
+model Order {
+  id            String   @id @default(uuid())
+  userId        String
+  user          User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  cartId        String?
+  cart          Cart?    @relation(fields: [cartId], references: [id])
+  restaurantId  String?
+  restaurant    Restaurant? @relation(fields: [restaurantId], references: [id])
+  confirmationId String? @unique
+  confirmation  Confirmation? @relation("OrderConfirmation", fields: [confirmationId], references: [id])
+  status        String   @default("PLACED")
+  totalPaise    Int
+  deliveryFeePaise Int
+  subtotalPaise Int
+  createdAt     DateTime @default(now())
+  updatedAt     DateTime @updatedAt
+
+  items    OrderItem[]
+  events   OrderEvent[]
+
+  @@index([userId])
+  @@index([status])
+  @@index([confirmationId])
+}
+
+model OrderItem {
+  id             String   @id @default(uuid())
+  orderId        String
+  order          Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  dishId         String
+  dish           Dish     @relation(fields: [dishId], references: [id])
+  dishName       String
+  quantity       Int
+  unitPricePaise Int
+  totalPricePaise Int
+
+  @@index([orderId])
+  @@index([dishId])
+}
+
+model OrderEvent {
+  id        String   @id @default(uuid())
+  orderId   String
+  order     Order    @relation(fields: [orderId], references: [id], onDelete: Cascade)
+  status    String
+  createdAt DateTime @default(now())
+  note      String?
+
+  @@index([orderId])
+  @@index([createdAt])
+}
+
+model GenieApproval {
+  id             String   @id @default(uuid())
+  sessionId      String
+  userId         String
+  user           User     @relation(fields: [userId], references: [id], onDelete: Cascade)
+  confirmationId String
+  confirmation   Confirmation @relation(fields: [confirmationId], references: [id])
+  state          String   @default("PENDING") // PENDING, APPROVED, HIGH_VALUE, INVALIDATED, PLACED
+  createdAt      DateTime @default(now())
+  updatedAt      DateTime @updatedAt
+
+  @@index([sessionId])
+  @@index([userId])
+  @@index([confirmationId])
+  @@index([state])
+}
