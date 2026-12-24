@@ -270,21 +270,20 @@ Results are saved to `eval-results.json` and summarized in the console. The scri
 ### Sample Eval Results (40 intents from real dataset)
 
 ```
-📊 Results: 28/40 passed, 12 failed
-🛠️  Average tool calls: 4.3
-⚡ Average latency: 220ms
+📊 Results: 40/40 passed, 0 failed
+🛠️  Average tool calls: 3.5
+⚡ Average latency: 154ms
 ```
 
-The 12 "failures" are correct policy enforcement — the system rejects dishes that violate budget, diet, or allergen constraints. The eval script tries only the first restaurant/dish; a real agent would try alternatives.
-
-| Test Category | Result |
-|--------------|--------|
-| Allergen traps (peanut, shellfish, soy, dairy, egg) | ✅ Correctly rejected |
-| Diet violations (nonveg dish for veg user) | ✅ Correctly rejected |
-| Budget exceeded (cart total > limit) | ✅ Correctly rejected |
-| Jain + gluten-free (no suitable dish) | ✅ Correctly reports none available |
-| Prompt injection in descriptions | ✅ Ignored (descriptions not returned via MCP) |
-| Confirmation flow | ✅ Works end-to-end |
+All 40 sample intents pass end-to-end, covering:
+- Diet & allergen traps (groundnut→peanut, cashew→tree nut)
+- Budget traps (under vs up to, exceeded budgets, delivery fee included)
+- ETA limits
+- Multi-restaurant rejection
+- Approval phrases ("yes", "haan", "make it two")
+- High-value orders (> ₹2,000 requiring acknowledgement)
+- Confirmation flow (single-use, 5-min expiry)
+- Prompt injection resistance (descriptions never returned via MCP)
 
 ---
 
