@@ -17,14 +17,14 @@ Twiggy Genie is an MCP-native food ordering system built on three core principle
 - **Order tracking** with event history
 - **Hinglish detection** — language of replies only, never constraints
 
-### 2. API Layer (Fastify)
-- Modular monolith with separated concerns
+### 2. API Layer (Django 5.1 + Python)
+- Modular Django app with separated concerns
 - **Authentication**: Per-user bearer tokens, SHA-256 hashed, stored in `access_tokens` table
 - **REST wrappers** (`/api/mcp/:tool`) for Genie web app
-- **MCP server** (`/mcp`) via Streamable HTTP for external clients
-- **SSE tracking** (`/api/orders/:orderId/stream`) for live order updates
+- **MCP server** (`/mcp`) via Streamable HTTP (Server-Sent Events) for external clients
+- **Async views** for MCP Streamable HTTP transport
 
-### 3. Data Layer (PostgreSQL + Prisma)
+### 3. Data Layer (PostgreSQL + Django ORM)
 - Full relational schema with per-user isolation
 - Every cart and order bound to a user from the token (never from tool input)
 - Money stored as integer paise
@@ -77,7 +77,7 @@ Confirmation (1) ──< GenieApproval (many)
 
 ## MCP Tools (12 tools)
 
-All tools require Bearer token auth. Typed input/output via Zod.
+All tools require Bearer token auth. Typed input/output via JSON schemas.
 
 | Tool | Input | Output | Key Behaviors |
 |------|-------|--------|---------------|
@@ -89,8 +89,8 @@ All tools require Bearer token auth. Typed input/output via Zod.
 | `remove_from_cart` | `cartItemId` | Updated cart | Constraints preserved |
 | `clear_cart` | `{}` | Empty cart | Items + constraints removed |
 | `set_cart_constraints` | Constraint fields | Updated cart | Diet/allergens only tighten; flexible limits free |
-| `preview_order` | `{}` | `confirmationId`, `totalPaise`, `requiresAck` | Revalidates all items; 5-min expiry |
-| `place_order` | `confirmationId`, `acknowledgedTotalPaise` (if > ₹2,000) | `orderId`, `status` | Consumes confirmation; rejects if total changed |
+| `preview_order` | `{}` | `confirmationId`, `totalPaisa`, `requiresAck` | Revalidates all items; 5-min expiry |
+| `place_order` | `confirmationId`, `acknowledgedTotalPaisa` (if > ₹2,000) | `orderId`, `status` | Consumes confirmation; rejects if total changed |
 | `track_order` | `orderId` | Status + event history | Simulator-driven transitions |
 | `cancel_order` | `orderId` | Updated status | Allowed in PLACED or ACCEPTED |
 
@@ -184,7 +184,7 @@ PLACED → ACCEPTED → PREPARING → OUT_FOR_DELIVERY → DELIVERED
         (CANCELLED allowed from PLACED or ACCEPTED)
 ```
 
-A database-backed simulator records each transition and streams it over SSE via `/api/orders/:orderId/stream`.
+A database-backed simulator records each transition and streams it over SSE.
 
 ---
 
@@ -207,7 +207,7 @@ Run at least 25 intents (target 40) end-to-end:
 
 Results saved to `eval-results.json` and reported in README.
 
-Run with: `npm run eval`
+Run with: `npx tsx scripts/eval-run.ts`
 
 ---
 
@@ -224,16 +224,17 @@ Run with: `npm run eval`
 
 ## Deployment
 
-```bash
-# Build both apps
-npm run build
+### Docker Compose
 
-# Run with Docker Compose (PostgreSQL + API + Web)
+```bash
+# Start PostgreSQL + Django API
 docker-compose up -d
 
-# Or run individually
-npm run start --workspace=apps/api   # port 3001
-npm run start --workspace=apps/web   # port 3000
+# Seed the database
+docker exec twiggy-api python seed_dataset.py
+
+# Start the web app separately
+cd apps/web && npm install && npm run dev
 ```
 
 ### Environment Variables
@@ -241,17 +242,25 @@ npm run start --workspace=apps/web   # port 3000
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DATABASE_URL` | required | PostgreSQL connection string |
+| `DJANGO_SECRET_KEY` | required | Django secret key |
+| `DEBUG` | True | Django debug mode |
 | `PORT` | 3001 | API server port |
 | `HOST` | 0.0.0.0 | API server host |
 | `CORS_ORIGIN` | * | CORS allowed origin |
 | `NEXT_PUBLIC_API_BASE` | http://localhost:3001 | Web app API base URL |
+| `POSTGRES_DB` | twiggy | PostgreSQL database name |
+| `POSTGRES_USER` | postgres | PostgreSQL username |
+| `POSTGRES_PASSWORD` | postgres | PostgreSQL password |
+| `POSTGRES_HOST` | localhost | PostgreSQL host |
+| `POSTGRES_PORT` | 5432 | PostgreSQL port |
 
 ---
 
 ## Known Open Items
 
+- [ ] Allergen vocabulary from real dataset (may contain / unknown status)
 - [ ] Egg dish marking for eggetarian filtering (handled via vegType field)
-- [ ] Delivery tax/fee breakdown from dataset (deliveryFeePaise from price_band)
+- [ ] Delivery tax/fee breakdown from dataset (deliveryFeePaisa from price_band)
 - [ ] Real MCP client demo (Claude Desktop, Cursor, or MCP Inspector)
 - [ ] Production deployment with managed PostgreSQL (Neon/Supabase)
 - [ ] G2 Preference memory from past orders

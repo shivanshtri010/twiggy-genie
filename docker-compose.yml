@@ -6,7 +6,7 @@ services:
     container_name: twiggy-postgres
     environment:
       POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: twiggy_dev
+      POSTGRES_PASSWORD: postgres
       POSTGRES_DB: twiggy
     ports:
       - "5432:5432"
@@ -17,6 +17,29 @@ services:
       interval: 5s
       timeout: 5s
       retries: 5
+
+  api:
+    build:
+      context: .
+      dockerfile: apps/api/Dockerfile
+    container_name: twiggy-api
+    environment:
+      - DJANGO_SETTINGS_MODULE=twiggy_api.settings
+      - PYTHONUNBUFFERED=1
+      - POSTGRES_DB=twiggy
+      - POSTGRES_USER=postgres
+      - POSTGRES_PASSWORD=postgres
+      - POSTGRES_HOST=postgres
+      - POSTGRES_PORT=5432
+      - DEBUG=True
+      - ALLOWED_HOSTS=*
+    ports:
+      - "3001:3001"
+    depends_on:
+      postgres:
+        condition: service_healthy
+    env_file:
+      - apps/api/.env
 
 volumes:
   twiggy_pg_data:

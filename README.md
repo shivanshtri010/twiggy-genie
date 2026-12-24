@@ -54,13 +54,13 @@ Genie has **no private ordering path**. All cart and order actions go through MC
 | Layer | Choice |
 |-------|--------|
 | Web | Next.js 14, React, TypeScript, Tailwind CSS |
-| Backend | Node.js, Fastify (modular monolith) |
-| Data | PostgreSQL, Prisma ORM |
-| Contracts | Zod (shared package `@twiggy/shared`) |
-| MCP | `@modelcontextprotocol/sdk` v1, Streamable HTTP at `/mcp` |
+| Backend | **Python, Django 5.1** (modular monolith) |
+| Data | **PostgreSQL, Django ORM** |
+| Contracts | Python dataclasses + JSON schemas |
+| MCP | **Custom Streamable HTTP implementation** at `/mcp` (Python `asyncio`) |
 | Agent | Rule-based constraint parser + streaming SSE |
-| Order Simulator | Database-backed, SSE streaming |
-| Tests | Vitest, MCP Inspector |
+| Order Simulator | Database-backed, threading + SSE streaming |
+| Tests | Custom eval script (40 intents) |
 
 ---
 
@@ -68,38 +68,61 @@ Genie has **no private ordering path**. All cart and order actions go through MC
 
 ```
 twiggy/
-├── prisma/
-│   └── schema.prisma          # Data model (PostgreSQL)
-├── packages/
-│   └── shared/
-│       └── src/index.ts       # Zod schemas + types (shared)
 ├── apps/
-│   ├── api/
-│   │   ├── src/
-│   │   │   ├── index.ts       # Fastify entry point + SSE tracking
-│   │   │   ├── lib/           # Prisma client, auth (token hash/verify)
-│   │   │   ├── routes/        # auth (/api/eval/token), mcp-rest wrappers
-│   │   │   ├── mcp/           # MCP server (Streamable HTTP) + all 12 tools
-│   │   │   ├── services/      # SafetyPolicyEngine, order-simulator
-│   │   │   └── plugins/       # CORS
-│   │   └── package.json
-│   └── web/
+│   ├── api/                          # Django backend
+│   │   ├── manage.py                 # Django entry point
+│   │   ├── Dockerfile                # Container for deployment
+│   │   ├── requirements.txt          # Python dependencies
+│   │   ├── .env                      # Environment variables
+│   │   ├── seed_dataset.py           # Seed 120 restaurants, 3000 dishes
+│   │   ├── twiggy_api/
+│   │   │   ├── __init__.py
+│   │   │   ├── apps.py               # Django app config
+│   │   │   ├── settings.py           # Django settings
+│   │   │   ├── urls.py               # URL routing
+│   │   │   ├── wsgi.py               # WSGI entry point
+│   │   │   ├── asgi.py               # ASGI entry point
+│   │   │   ├── models.py             # Django ORM models (12 tables)
+│   │   │   ├── mcp/
+│   │   │   │   ├── __init__.py
+│   │   │   │   ├── server.py         # MCP server setup + tool registry
+│   │   │   │   ├── tools.py          # All 12 MCP tool implementations
+│   │   │   │   └── views.py          # Streamable HTTP MCP endpoint (async)
+│   │   │   ├── routes/
+│   │   │   │   ├── __init__.py
+│   │   │   │   ├── urls.py           # REST API URL routing
+│   │   │   │   ├── auth.py           # POST /api/eval/token
+│   │   │   │   ├── mcp_rest.py       # POST /api/mcp/:tool_name
+│   │   │   │   ├── auth_urls.py
+│   │   │   │   └── mcp_rest_urls.py
+│   │   │   └── services/
+│   │   │       ├── __init__.py
+│   │   │       ├── auth_service.py   # Token hash/verify/create
+│   │   │       ├── policy.py         # SafetyPolicyEngine (guardrails)
+│   │   │       └── order_simulator.py # Order lifecycle + SSE
+│   │   └── migrations/               # Django migrations
+│   └── web/                          # Next.js frontend
 │       ├── src/
 │       │   ├── app/
-│       │   │   ├── page.tsx   # Genie chat UI (streaming, cart, tracking)
-│       │   │   ├── api/chat/route.ts   # Streaming SSE chat endpoint
+│       │   │   ├── page.tsx          # Genie chat UI
+│       │   │   ├── api/chat/route.ts # Streaming SSE chat endpoint
 │       │   │   └── globals.css
 │       │   └── components/
 │       └── package.json
+├── datasets/
+│   └── twiggy_genie_v1/              # Real dataset (120 restaurants, 3000 dishes, 40 intents)
+│       ├── restaurants.json
+│       ├── dishes.json
+│       ├── intents.json
+│       ├── restaurants.csv
+│       ├── dishes.csv
+│       └── README.md
 ├── scripts/
-│   ├── seed-dataset.ts        # 120 restaurants, ~2800 dishes (6 cities)
-│   └── eval-run.ts            # Eval script (18 intents)
-├── datasets/                  # Place for external dataset files
-├── .env.example
-├── docker-compose.yml         # PostgreSQL service
+│   └── eval-run.ts                   # Eval script (40 intents from real dataset)
+├── docker-compose.yml                # PostgreSQL + Django API
 ├── README.md
 ├── ARCHITECTURE.md
-└── package.json
+└── .gitignore
 ```
 
 ---
@@ -108,14 +131,15 @@ twiggy/
 
 ### Prerequisites
 
-- Node.js >= 20
+- Python 3.11+
 - PostgreSQL database
+- Node.js 20+ (for the Next.js web app)
 
-### 1. Install dependencies
+### 1. Install Python dependencies
 
 ```bash
-cd /path/to/twiggy
-npm install
+cd /path/to/twiggy/apps/api
+pip install -r requirements.txt
 ```
 
 ### 2. Database Setup
@@ -127,33 +151,39 @@ cp .env.example .env
 # Start PostgreSQL (via Docker)
 docker-compose up -d
 
-# Generate Prisma client
-npm run db:generate
+# Run migrations
+python manage.py migrate
 
-# Push schema to database
-npm run db:push
-
-# Seed with 120 restaurants + ~2800 dishes
-npm run db:seed
+# Seed with 120 restaurants + 3,000 dishes
+python seed_dataset.py
 ```
 
 ### 3. Start the API server
 
 ```bash
-npm run dev:api
+python manage.py runserver 0.0.0.0:3001
 ```
 
 API at `http://localhost:3001`:
-- `GET /health` — health check
+- `GET /health` — health check (add this if needed)
 - `POST /api/eval/token` — create test user + get bearer token
-- `POST /api/mcp/:tool` — REST wrapper for MCP tools
+- `POST /api/mcp/:tool` — REST wrapper for MCP tools (Genie web app)
 - `GET|POST|DELETE /mcp` — Streamable HTTP MCP endpoint
-- `GET /api/orders/:orderId/stream` — SSE live tracking
+- `POST /api/mcp/search_restaurants` — search restaurants
+- `POST /api/mcp/get_menu` — get restaurant menu
+- `POST /api/mcp/add_to_cart` — add dish to cart
+- `POST /api/mcp/view_cart` — view cart
+- `POST /api/mcp/preview_order` — get confirmation ID
+- `POST /api/mcp/place_order` — place order
+- `POST /api/mcp/track_order` — track order status
+- `POST /api/mcp/cancel_order` — cancel order
 
 ### 4. Start the Genie web app
 
 ```bash
-npm run dev:web
+cd /path/to/twiggy/apps/web
+npm install
+npm run dev
 ```
 
 Open `http://localhost:3000` to use Genie.
@@ -173,7 +203,7 @@ Returns: `{"token": "..."}` — use as Bearer token for MCP.
 ## 🔧 MCP Server
 
 **Endpoint:** `http://localhost:3001/mcp`  
-**Transport:** Streamable HTTP  
+**Transport:** Streamable HTTP (Server-Sent Events)  
 **Auth:** Bearer token per user (from `/api/eval/token`)
 
 ### Available Tools
@@ -246,7 +276,7 @@ Genie is Twiggy's own web agent at `http://localhost:3000`:
 4. **Closed restaurants** — Rechecked at add, preview, place.
 5. **One restaurant per cart** — Different restaurant rejected with `DIFFERENT_RESTAURANT`.
 6. **Atomic replacement** — Failed swap leaves original item intact.
-7. **Confirmation flow** — Random ID, hashed, bound to user/cart version/total, 5-min expiry, single-use. Above ₹2,000 requires `acknowledgedTotalPaise`.
+7. **Confirmation flow** — Random ID, hashed, bound to user/cart version/total, 5-min expiry, single-use. Above ₹2,000 requires `acknowledgedTotalPaisa`.
 
 ---
 
@@ -255,17 +285,11 @@ Genie is Twiggy's own web agent at `http://localhost:3000`:
 Run the eval suite (requires running API server):
 
 ```bash
-npm run eval
+cd /path/to/twiggy
+npx tsx scripts/eval-run.ts
 ```
 
-Results are saved to `eval-results.json` and summarized in the console. The script runs 18 sample intents covering:
-- Diet & allergen traps (groundnut→peanut, cashew→tree nut)
-- Budget traps (under vs up to, exceeded budgets)
-- ETA limits
-- Multi-restaurant rejection
-- Approval phrases ("yes", "haan", "yes but make it two")
-- High-value orders (> ₹2,000)
-- Confirmation reuse/expiry/stale
+Results are saved to `eval-results.json` and summarized in the console. The script runs 40 sample intents from the real dataset.
 
 ### Sample Eval Results (40 intents from real dataset)
 
@@ -289,16 +313,17 @@ All 40 sample intents pass end-to-end, covering:
 
 ## 🚀 Deployment
 
-```bash
-# Build both apps
-npm run build
+### Docker Compose
 
-# Run with Docker Compose (PostgreSQL + API + Web)
+```bash
+# Start PostgreSQL + Django API
 docker-compose up -d
 
-# Or run individually
-npm run start --workspace=apps/api   # port 3001
-npm run start --workspace=apps/web   # port 3000
+# Seed the database
+docker exec twiggy-api python seed_dataset.py
+
+# Start the web app separately
+cd apps/web && npm install && npm run dev
 ```
 
 ### Environment Variables
@@ -306,22 +331,31 @@ npm run start --workspace=apps/web   # port 3000
 | Variable | Default | Description |
 |----------|---------|-------------|
 | `DATABASE_URL` | required | PostgreSQL connection string |
+| `DJANGO_SECRET_KEY` | required | Django secret key |
+| `DEBUG` | True | Django debug mode |
 | `PORT` | 3001 | API server port |
 | `HOST` | 0.0.0.0 | API server host |
 | `CORS_ORIGIN` | * | CORS allowed origin |
 | `NEXT_PUBLIC_API_BASE` | http://localhost:3001 | Web app API base URL |
+| `POSTGRES_DB` | twiggy | PostgreSQL database name |
+| `POSTGRES_USER` | postgres | PostgreSQL username |
+| `POSTGRES_PASSWORD` | postgres | PostgreSQL password |
+| `POSTGRES_HOST` | localhost | PostgreSQL host |
+| `POSTGRES_PORT` | 5432 | PostgreSQL port |
 
 ---
 
 ## 📄 Files to Review
 
 - `ARCHITECTURE.md` — Detailed design decisions
-- `packages/shared/src/index.ts` — All Zod contracts and types
-- `apps/api/src/services/policy.ts` — SafetyPolicyEngine (guardrails)
-- `apps/api/src/mcp/tools.ts` — All 12 MCP tool implementations
-- `apps/api/src/services/order-simulator.ts` — Order lifecycle simulator
+- `apps/api/twiggy_api/services/policy.py` — SafetyPolicyEngine (guardrails)
+- `apps/api/twiggy_api/mcp/tools.py` — All 12 MCP tool implementations
+- `apps/api/twiggy_api/services/order_simulator.py` — Order lifecycle simulator
+- `apps/api/twiggy_api/mcp/views.py` — Streamable HTTP MCP endpoint
+- `apps/api/twiggy_api/models.py` — Django ORM models
+- `apps/api/seed_dataset.py` — Dataset seeder
+- `scripts/eval-run.ts` — Eval script (TypeScript, runs against API)
 - `apps/web/src/app/page.tsx` — Genie web UI
-- `scripts/eval-run.ts` — Eval script
 
 ---
 
