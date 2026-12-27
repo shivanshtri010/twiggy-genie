@@ -17,7 +17,7 @@ django.setup()
 
 from twiggy_api.models import Restaurant, Dish
 
-DATASET_DIR = Path(__file__).resolve().parent.parent / "datasets" / "twiggy_genie_v1"
+DATASET_DIR = Path(__file__).resolve().parent.parent.parent / "datasets" / "twiggy_genie_v1"
 
 # Delivery fee by price band (1-3)
 DELIVERY_FEE_BY_BAND = {
@@ -58,20 +58,10 @@ def normalize_allergen_name(a: str) -> str:
 def main():
     print("🌱 Loading Twiggy dataset from files...")
 
-    # Clear existing data
-    from twiggy_api.models import AccessToken, Address, User, Confirmation, Order, OrderItem, OrderEvent, Cart, CartItem, GenieApproval
-    OrderEvent.objects.all().delete()
-    OrderItem.objects.all().delete()
-    Order.objects.all().delete()
-    GenieApproval.objects.all().delete()
-    Confirmation.objects.all().delete()
-    CartItem.objects.all().delete()
-    Cart.objects.all().delete()
-    Dish.objects.all().delete()
-    Restaurant.objects.all().delete()
-    Address.objects.all().delete()
-    AccessToken.objects.all().delete()
-    User.objects.all().delete()
+    # Clear existing data (proper FK order via TRUNCATE CASCADE)
+    from django.db import connection
+    with connection.cursor() as cur:
+        cur.execute("TRUNCATE TABLE restaurants, dishes, carts, cart_items, orders, order_items, order_events, confirmations, genie_approvals, addresses, access_tokens, users CASCADE;")
     print("🧹 Cleared existing data")
 
     # Load restaurants
@@ -87,6 +77,10 @@ def main():
     restaurant_count = 0
     dish_count = 0
 
+    # Build lookup of restaurant objects by id
+    restaurant_map = {}
+
+    # Create all restaurants first
     for r in restaurants_raw:
         restaurant_count += 1
 
@@ -110,36 +104,45 @@ def main():
             allergen_data_verified=True,
             description=r.get("description", ""),
         )
-
-        # Dishes for this restaurant
-        rest_dishes = [d for d in dishes_raw if d["restaurant_id"] == r["id"]]
-
-        for d in rest_dishes:
-            dish_count += 1
-
-            allergens = [normalize_allergen_name(a) for a in (d.get("allergens") or [])]
-
-            is_veg = d["veg_type"] == "veg"
-
-            Dish.objects.create(
-                id=d["id"],
-                restaurant=restaurant,
-                name=d["name"],
-                cuisine=r["cuisine"],
-                veg=is_veg,
-                veg_type=d["veg_type"],
-                jain_friendly=d.get("jain_friendly", False),
-                spice_level=d.get("spice_level", 2),
-                price_paisa=d["price"] * 100,  # rupees → paise
-                allergens=allergens,
-                rating=d["rating"],
-                prep_time_minutes=d["prep_minutes"],
-                image_url=f"https://images.twiggy.test/dishes/{d['id']}.jpg",
-                allergen_data_verified=True,
-            )
+        restaurant_map[r["id"]] = restaurant
 
         if restaurant_count % 20 == 0:
-            print(f"  Created {restaurant_count} restaurants, {dish_count} dishes...")
+            print(f"  Created {restaurant_count} restaurants...")
+
+    # Create all dishes (all restaurants now exist)
+    dish_objects = []
+    for d in dishes_raw:
+        rest = restaurant_map.get(d["restaurant_id"])
+        if not rest:
+            continue  # skip dishes referencing missing restaurants
+
+        dish_count += 1
+
+        allergens = [normalize_allergen_name(a) for a in (d.get("allergens") or [])]
+
+        is_veg = d["veg_type"] == "veg"
+
+        dish_objects.append(Dish(
+            id=d["id"],
+            restaurant=rest,
+            name=d["name"],
+            cuisine=rest.cuisine,
+            veg=is_veg,
+            veg_type=d["veg_type"],
+            jain_friendly=d.get("jain_friendly", False),
+            spice_level=d.get("spice_level", 2),
+            price_paisa=d["price"] * 100,  # rupees → paise
+            allergens=allergens,
+            rating=d["rating"],
+            prep_time_minutes=d["prep_minutes"],
+            image_url=f"https://images.twiggy.test/dishes/{d['id']}.jpg",
+            allergen_data_verified=True,
+        ))
+
+    # Bulk create dishes in batches
+    BATCH = 500
+    for i in range(0, len(dish_objects), BATCH):
+        Dish.objects.bulk_create(dish_objects[i:i+BATCH])
 
     print(f"\n✅ Seed complete: {restaurant_count} restaurants, {dish_count} dishes")
     print("🏙️  Cities: Delhi, Mumbai, Bengaluru, Hyderabad, Chennai, Pune")
