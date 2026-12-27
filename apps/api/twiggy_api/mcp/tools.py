@@ -157,8 +157,8 @@ def search_restaurants(args: dict, user_id: str) -> dict:
 
     restaurants = Restaurant.objects.filter(is_open=True)
 
-    if ctx.user_city:
-        restaurants = restaurants.filter(city=ctx.user_city)
+    if ctx.city:
+        restaurants = restaurants.filter(city=ctx.city)
 
     if cuisine:
         restaurants = restaurants.filter(cuisine__in=cuisine)
