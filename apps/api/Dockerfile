@@ -26,5 +26,5 @@ EXPOSE 8000
 ENV DJANGO_SETTINGS_MODULE=twiggy_api.settings
 ENV PYTHONUNBUFFERED=1
 
-# Run migrations and start server on $PORT
-CMD sh -c "python manage.py migrate && python manage.py runserver 0.0.0.0:$PORT"
+# Run migrations, seed dataset, and start server on $PORT
+CMD sh -c "python manage.py migrate && python seed_dataset.py && python manage.py runserver 0.0.0.0:$PORT"
