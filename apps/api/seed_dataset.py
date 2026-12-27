@@ -17,7 +17,7 @@ django.setup()
 
 from twiggy_api.models import Restaurant, Dish
 
-DATASET_DIR = Path(__file__).resolve().parent.parent.parent / "datasets" / "twiggy_genie_v1"
+DATASET_DIR = Path(__file__).resolve().parent / "datasets" / "twiggy_genie_v1"
 
 # Delivery fee by price band (1-3)
 DELIVERY_FEE_BY_BAND = {
