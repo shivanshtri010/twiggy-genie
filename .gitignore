@@ -13,6 +13,8 @@ eggs/
 parts/
 lib/
 lib64/
+# Exception: Next.js shared utilities
+!apps/web/src/lib/shared.ts
 sdist/
 var/
 wheels/
