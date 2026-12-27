@@ -56,7 +56,7 @@ def eval_token(request):
         city=city,
         diet=diet,
         allergens=allergens,
-        default_budget_paisa=int(budget) * 100,  # rupees → paise
+        default_budget_paisa=int(budget) * 100 if budget and budget > 0 else None,  # No budget constraint if not specified
     )
 
     # Fixed test location for the city (eval users)

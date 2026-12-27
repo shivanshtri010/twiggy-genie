@@ -121,6 +121,7 @@ def main():
         allergens = [normalize_allergen_name(a) for a in (d.get("allergens") or [])]
 
         is_veg = d["veg_type"] == "veg"
+        dish_veg_type = d["veg_type"] or ("veg" if is_veg else "nonveg")
 
         dish_objects.append(Dish(
             id=d["id"],
@@ -128,7 +129,7 @@ def main():
             name=d["name"],
             cuisine=rest.cuisine,
             veg=is_veg,
-            veg_type=d["veg_type"],
+            veg_type=dish_veg_type,
             jain_friendly=d.get("jain_friendly", False),
             spice_level=d.get("spice_level", 2),
             price_paisa=d["price"] * 100,  # rupees → paise
