@@ -1,5 +1,5 @@
 import { NextRequest, NextResponse } from "next/server";
-import { isApproval, normalizeApproval } from "@twiggy/shared";
+import { isApproval } from "@/lib/shared";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE || "http://localhost:3001";
 
