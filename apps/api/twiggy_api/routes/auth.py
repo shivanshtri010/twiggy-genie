@@ -36,10 +36,10 @@ def eval_token(request):
     diet = body.get("diet")
     allergens = body.get("allergens", [])
     city = body.get("city")
-    budget = body.get("budget")
+    budget = body.get("budget", 0)  # budget is optional, default 0
 
-    if not all([diet, allergens is not None, city, budget is not None]):
-        return JsonResponse({"error": "Missing required fields: diet, allergens, city, budget"}, status=400)
+    if not all([diet, allergens is not None, city]):
+        return JsonResponse({"error": "Missing required fields: diet, allergens, city"}, status=400)
 
     valid_diets = ["veg", "jain", "eggetarian", "nonveg"]
     if diet not in valid_diets:
